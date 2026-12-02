@@ -81,3 +81,99 @@ class ServiceTrip(TripBase):
     # Tür adını döndürür
     def get_trip_type(self):
         return "Service"
+
+
+# Gece seferi: gece koşullarında tüketim %20 artar
+class NightTrip(TripBase):
+    PERCENT_PER_KM = 0.20
+    NIGHT_MULTIPLIER = 1.2
+
+    # Sefer başlangıç saatini ekler
+    def __init__(self, trip_id, vehicle_id, driver_name, distance_km, trip_date, start_hour, status="planned"):
+        super().__init__(trip_id, vehicle_id, driver_name, distance_km, trip_date, status)
+        self._start_hour = 0
+        self.start_hour = start_hour
+
+    # Seferin başlangıç saati
+    @property
+    def start_hour(self):
+        return self._start_hour
+
+    # Saat 0-23 aralığında olmalı
+    @start_hour.setter
+    def start_hour(self, value):
+        if not isinstance(value, int) or not 0 <= value <= 23:
+            raise InvalidTripError("Başlangıç saati 0-23 arasında olmalı.")
+        self._start_hour = value
+
+    # Gece çarpanıyla tüketim hesaplar
+    def calculate_battery_usage(self):
+        return self._distance_km * self.PERCENT_PER_KM * self.NIGHT_MULTIPLIER
+
+    # Tür adını döndürür
+    def get_trip_type(self):
+        return "Night"
+
+
+# Acil sefer: öncelik seviyesi tüketimi artırır
+class EmergencyTrip(TripBase):
+    PERCENT_PER_KM = 0.22
+    PERCENT_PER_PRIORITY = 0.5
+
+    # Öncelik seviyesini ekler
+    def __init__(self, trip_id, vehicle_id, driver_name, distance_km, trip_date, priority, status="planned"):
+        super().__init__(trip_id, vehicle_id, driver_name, distance_km, trip_date, status)
+        self._priority = 1
+        self.priority = priority
+
+    # Acil sefer öncelik seviyesi
+    @property
+    def priority(self):
+        return self._priority
+
+    # Öncelik 1-3 arasında olmalı
+    @priority.setter
+    def priority(self, value):
+        if not isinstance(value, int) or not 1 <= value <= 3:
+            raise InvalidTripError("Öncelik 1-3 arasında olmalı.")
+        self._priority = value
+
+    # Mesafe ve önceliğe göre tüketim hesaplar
+    def calculate_battery_usage(self):
+        return self._distance_km * self.PERCENT_PER_KM + self._priority * self.PERCENT_PER_PRIORITY
+
+    # Tür adını döndürür
+    def get_trip_type(self):
+        return "Emergency"
+
+
+# Uzun yol seferi: dinlenme durakları tüketimi artırır
+class LongHaulTrip(TripBase):
+    PERCENT_PER_KM = 0.19
+    PERCENT_PER_STOP = 0.3
+
+    # Dinlenme durağı sayısını ekler
+    def __init__(self, trip_id, vehicle_id, driver_name, distance_km, trip_date, rest_stops, status="planned"):
+        super().__init__(trip_id, vehicle_id, driver_name, distance_km, trip_date, status)
+        self._rest_stops = 0
+        self.rest_stops = rest_stops
+
+    # Dinlenme durağı sayısı
+    @property
+    def rest_stops(self):
+        return self._rest_stops
+
+    # Durak sayısı negatif olamaz
+    @rest_stops.setter
+    def rest_stops(self, value):
+        if not isinstance(value, int) or value < 0:
+            raise InvalidTripError("Durak sayısı negatif olamaz.")
+        self._rest_stops = value
+
+    # Mesafe ve duraklara göre tüketim hesaplar
+    def calculate_battery_usage(self):
+        return self._distance_km * self.PERCENT_PER_KM + self._rest_stops * self.PERCENT_PER_STOP
+
+    # Tür adını döndürür
+    def get_trip_type(self):
+        return "LongHaul"
