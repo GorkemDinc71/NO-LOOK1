@@ -1,4 +1,5 @@
 from app.modules.module_1.base import VehicleBase, VehicleStatus
+from app.modules.module_1.repository import VehicleRepository
 
 
 # Koltuk sayısı olan elektrikli otomobil
@@ -81,3 +82,63 @@ class ElectricMinibus(VehicleBase):
     # Dolu minibüste tüketim %30 artar, menzil kısalır
     def estimate_range_km(self):
         return VehicleBase.calculate_range(self.remaining_energy_kwh(), self._consumption_kwh_per_km * ElectricMinibus.PASSENGER_FACTOR)
+
+
+# Araç iş kurallarını repository üzerinden yürüten servis
+class VehicleService:
+    UPDATABLE_FIELDS = ("plate", "battery_level", "battery_capacity_kwh", "consumption_kwh_per_km")
+
+    def __init__(self, repository):
+        if not isinstance(repository, VehicleRepository):
+            raise TypeError("Servis bir VehicleRepository ile çalışmalıdır.")
+        self._repository = repository
+
+    # Plakadaki boşlukları silip büyük harfe çevirir
+    @staticmethod
+    def _normalize_plate(plate):
+        return "".join(plate.split()).upper()
+
+    # Plaka başka bir araçta kullanılıyor mu kontrol eder
+    def _plate_in_use(self, plate, ignore_id=None):
+        normalized = VehicleService._normalize_plate(plate)
+        return any(VehicleService._normalize_plate(v.plate) == normalized and v.vehicle_id != ignore_id for v in self._repository.get_all())
+
+    # Bakımdaki araç önce müsait duruma alınmadan sefere ya da şarja geçemez
+    @staticmethod
+    def _is_transition_allowed(current, new):
+        if current == new:
+            return False
+        return not (current == VehicleStatus.MAINTENANCE and new in (VehicleStatus.ON_TRIP, VehicleStatus.CHARGING))
+
+    # Yeni aracı plaka tekrarını denetleyerek ekler
+    def add_vehicle(self, vehicle):
+        if self._plate_in_use(vehicle.plate):
+            raise ValueError(f"{vehicle.plate} plakası zaten kayıtlı.")
+        self._repository.add(vehicle)
+        return vehicle
+
+    # Aracın izin verilen alanlarını günceller, doğrulamayı setter'lar yapar
+    def update_vehicle(self, vehicle_id, **changes):
+        vehicle = self._repository.find_by_id(vehicle_id)
+        unknown = [name for name in changes if name not in VehicleService.UPDATABLE_FIELDS]
+        if unknown:
+            raise ValueError(f"Güncellenemeyen alan(lar): {', '.join(unknown)}")
+        if "plate" in changes and self._plate_in_use(changes["plate"], ignore_id=vehicle_id):
+            raise ValueError(f"{changes['plate']} plakası başka bir araçta kayıtlı.")
+        for name, value in changes.items():
+            setattr(vehicle, name, value)
+        return vehicle
+
+    # Aracın durumunu kurala uygunsa değiştirir
+    def change_status(self, vehicle_id, new_status):
+        vehicle = self._repository.find_by_id(vehicle_id)
+        if not isinstance(new_status, VehicleStatus):
+            raise TypeError("Durum VehicleStatus türünde olmalıdır.")
+        if not VehicleService._is_transition_allowed(vehicle.status, new_status):
+            raise ValueError(f"{vehicle.status.value} durumundan {new_status.value} durumuna geçilemez.")
+        vehicle.status = new_status
+        return vehicle
+
+    # Aracı kayıttan siler
+    def remove_vehicle(self, vehicle_id):
+        self._repository.remove(vehicle_id)
