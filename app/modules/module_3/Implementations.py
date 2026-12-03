@@ -1,5 +1,5 @@
 from .base import TripBase, InvalidTripError
-
+from .repository import TripRepository
 
 # Teslimat seferi: durak sayısı tüketimi artırır
 class DeliveryTrip(TripBase):
@@ -177,3 +177,105 @@ class LongHaulTrip(TripBase):
     # Tür adını döndürür
     def get_trip_type(self):
         return "LongHaul"
+
+
+# Sefer iş kurallarını yöneten servis sınıfı
+class TripService:
+    LOW_BATTERY_THRESHOLD = 20
+
+    # Servisi bir sefer deposuna bağlar
+    def __init__(self, repository):
+        self._repo = repository
+
+    # Yeni boş depo ile servis üretir
+    @classmethod
+    def with_new_repository(cls):
+        return cls(TripRepository())
+
+    # Bataryanın düşük sayılıp sayılmadığını kontrol eder
+    @staticmethod
+    def needs_charging(battery_level, threshold=LOW_BATTERY_THRESHOLD):
+        return battery_level < threshold
+
+    # Durum sayılarını sözlük olarak döndürür
+    @staticmethod
+    def count_by_status(trips):
+        counts = {status: 0 for status in TripBase.valid_statuses()}
+        for trip in trips:
+            counts[trip.status] += 1
+        return counts
+
+    # Id ile sefer getirir, yoksa hata verir
+    def _get_or_raise(self, trip_id):
+        trip = self._repo.get_by_id(trip_id)
+        if trip is None:
+            raise InvalidTripError(f"Sefer bulunamadı: {trip_id}")
+        return trip
+
+    # Yeni sefer oluşturup depoya kaydeder
+    def create_trip(self, trip):
+        self._repo.add(trip)
+        return trip
+
+    # Seferi başlatır
+    def start_trip(self, trip_id):
+        trip = self._get_or_raise(trip_id)
+        trip.start()
+        return trip
+
+    # Seferi tamamlar
+    def complete_trip(self, trip_id):
+        trip = self._get_or_raise(trip_id)
+        trip.complete()
+        return trip
+
+    # Seferi iptal eder
+    def cancel_trip(self, trip_id):
+        trip = self._get_or_raise(trip_id)
+        trip.cancel()
+        return trip
+
+    # Seferin batarya tüketimini yüzde olarak verir
+    def battery_usage(self, trip_id):
+        return round(self._get_or_raise(trip_id).calculate_battery_usage(), 2)
+
+    # Araç bataryası seferi karşılıyor mu kontrol eder
+    def can_start(self, trip_id, battery_level):
+        return battery_level >= self._get_or_raise(trip_id).calculate_battery_usage()
+
+    # Sürücünün tüm seferlerini listeler
+    def trips_by_driver(self, driver_name):
+        return [t for t in self._repo.get_all() if t.driver_name == driver_name]
+
+    # Sürücünün tamamlanan seferlerinin toplam km değerini verir
+    def total_km_by_driver(self, driver_name):
+        return sum(t.distance_km for t in self.trips_by_driver(driver_name) if t.status == "completed")
+
+    # Tarih aralığı için sefer raporu üretir
+    def trip_report(self, start_date, end_date):
+        trips = self._repo.filter_by_date_range(start_date, end_date)
+        return {
+            "count": len(trips),
+            "total_km": sum(t.distance_km for t in trips),
+            "total_battery": round(sum(t.calculate_battery_usage() for t in trips), 2),
+            "by_status": self.count_by_status(trips),
+        }
+
+    # En uzun mesafeli seferi döndürür
+    def longest_trip(self):
+        trips = self._repo.get_all()
+        return max(trips, key=lambda t: t.distance_km) if trips else None
+
+    # İptal edilen seferlerin yüzdesini hesaplar
+    def cancellation_rate(self):
+        total = self._repo.count()
+        if total == 0:
+            return 0.0
+        return len(self._repo.filter_by_status("cancelled")) / total * 100
+
+    # Araç bazında toplam batarya tüketimini verir
+    def battery_usage_by_vehicle(self):
+        usage = {}
+        for trip in self._repo.get_all():
+            usage[trip.vehicle_id] = usage.get(trip.vehicle_id, 0) + trip.calculate_battery_usage()
+        return {vehicle: round(value, 2) for vehicle, value in usage.items()}
