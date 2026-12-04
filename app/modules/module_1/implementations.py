@@ -1,5 +1,5 @@
 from app.modules.module_1.base import VehicleBase, VehicleStatus
-from app.modules.module_1.repository import VehicleRepository
+from app.modules.module_1.repository import VehicleNotFoundError, VehicleRepository
 
 
 # Koltuk sayısı olan elektrikli otomobil
@@ -142,3 +142,26 @@ class VehicleService:
     # Aracı kayıttan siler
     def remove_vehicle(self, vehicle_id):
         self._repository.remove(vehicle_id)
+
+    # Plakaya göre aracı bulur, boşluk ve harf farkını yok sayar
+    def find_by_plate(self, plate):
+        normalized = VehicleService._normalize_plate(plate)
+        for vehicle in self._repository.get_all():
+            if VehicleService._normalize_plate(vehicle.plate) == normalized:
+                return vehicle
+        raise VehicleNotFoundError(f"{plate} plakalı araç bulunamadı.")
+
+    # Duruma göre araçları listeler
+    def list_by_status(self, status):
+        return self._repository.filter_by_status(status)
+
+    # Araç türüne göre araçları listeler
+    def list_by_type(self, vehicle_class):
+        return self._repository.filter_by_type(vehicle_class)
+
+    # Bataryası eşiğin altındaki araçları en düşükten başlayarak listeler
+    def list_low_battery(self, threshold):
+        if not VehicleBase.is_valid_percentage(threshold):
+            raise ValueError("Eşik değeri 0 ile 100 arasında olmalıdır.")
+        low = [vehicle for vehicle in self._repository.get_all() if vehicle.needs_charge(threshold)]
+        return sorted(low, key=lambda vehicle: vehicle.battery_level)
