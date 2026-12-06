@@ -279,8 +279,3 @@ class TripService:
         for trip in self._repo.get_all():
             usage[trip.vehicle_id] = usage.get(trip.vehicle_id, 0) + trip.calculate_battery_usage()
         return {vehicle: round(value, 2) for vehicle, value in usage.items()}
-
-        usage = self._get_or_raise(trip_id).calculate_battery_usage()
-        self.complete_trip(trip_id)
-        remaining = round(max(0.0, battery_level - usage), 2)
-        return {"remaining_battery": remaining, "needs_charging": self.needs_charging(remaining)}
