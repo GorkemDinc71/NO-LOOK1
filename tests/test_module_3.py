@@ -209,6 +209,38 @@ class TestTripService(unittest.TestCase):
         self.assertTrue(TripService.needs_charging(15))
         self.assertFalse(TripService.needs_charging(80))
 
+    # Yeterli bataryada uygunluk kontrolü geçer
+    def test_check_eligibility_ok(self):
+        self.assertTrue(self.service.check_eligibility(1, 80))
+
+    # Yetersiz batarya sefer açılmasını engeller
+    def test_check_eligibility_low_battery(self):
+        with self.assertRaises(InvalidTripError):
+            self.service.check_eligibility(1, 10)
+
+    # Planlı olmayan sefer için uygunluk reddedilir
+    def test_check_eligibility_wrong_status(self):
+        self.service.cancel_trip(1)
+        with self.assertRaises(InvalidTripError):
+            self.service.check_eligibility(1, 80)
+
+    # Geçersiz batarya seviyesi reddedilir
+    def test_invalid_battery_level(self):
+        with self.assertRaises(InvalidTripError):
+            self.service.check_eligibility(1, 150)
+
+    # Sefer bitince kalan batarya ve şarj ihtiyacı döner
+    def test_finish_trip_remaining_battery(self):
+        self.service.start_trip(1)
+        result = self.service.finish_trip(1, 40)
+        self.assertEqual(result["remaining_battery"], 18.0)
+        self.assertTrue(result["needs_charging"])
+
+    # Kalan batarya sıfırın altına düşmez
+    def test_finish_trip_never_negative(self):
+        self.service.start_trip(1)
+        self.assertEqual(self.service.finish_trip(1, 5)["remaining_battery"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
