@@ -279,3 +279,27 @@ class TripService:
         for trip in self._repo.get_all():
             usage[trip.vehicle_id] = usage.get(trip.vehicle_id, 0) + trip.calculate_battery_usage()
         return {vehicle: round(value, 2) for vehicle, value in usage.items()}
+
+
+    # Batarya seviyesinin 0-100 aralığında olduğunu doğrular
+    @staticmethod
+    def validate_battery_level(battery_level):
+        if not isinstance(battery_level, (int, float)) or not 0 <= battery_level <= 100:
+            raise InvalidTripError("Batarya seviyesi 0-100 arasında olmalı.")
+
+    # Seferin başlaması için durum ve batarya uygunluğunu doğrular
+    def check_eligibility(self, trip_id, battery_level):
+        self.validate_battery_level(battery_level)
+        if self._get_or_raise(trip_id).status != "planned":
+            raise InvalidTripError("Sefer başlatılmaya uygun değil.")
+        if not self.can_start(trip_id, battery_level):
+            raise InvalidTripError("Batarya seviyesi sefer için yetersiz.")
+        return True
+
+    # Seferi tamamlar, kalan bataryayı ve şarj ihtiyacını döndürür
+    def finish_trip(self, trip_id, battery_level):
+        self.validate_battery_level(battery_level)
+        usage = self._get_or_raise(trip_id).calculate_battery_usage()
+        self.complete_trip(trip_id)
+        remaining = round(max(0.0, battery_level - usage), 2)
+        return {"remaining_battery": remaining, "needs_charging": self.needs_charging(remaining)}
