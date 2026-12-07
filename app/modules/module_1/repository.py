@@ -50,3 +50,37 @@ class VehicleRepository:
         if not (isinstance(vehicle_class, type) and issubclass(vehicle_class, VehicleBase)):
             raise TypeError("Araç türü VehicleBase'ten türeyen bir sınıf olmalıdır.")
         return [vehicle for vehicle in self._vehicles.values() if isinstance(vehicle, vehicle_class)]
+
+    # Verilen id'li araç kayıtlı mı
+    def exists(self, vehicle_id):
+        return vehicle_id in self._vehicles
+
+    # Birden fazla aracı sırayla ekler
+    def add_many(self, vehicles):
+        for vehicle in vehicles:
+            self.add(vehicle)
+
+    # Batarya seviyesi verilen aralıktaki araçları döndürür
+    def filter_by_battery_range(self, minimum, maximum):
+        if not (VehicleBase.is_valid_percentage(minimum) and VehicleBase.is_valid_percentage(maximum)) or minimum > maximum:
+            raise ValueError("Aralık 0-100 arasında ve en az değer en çoktan büyük olmayacak şekilde verilmelidir.")
+        return [vehicle for vehicle in self._vehicles.values() if minimum <= vehicle.battery_level <= maximum]
+
+    # Her durum için araç sayısını sözlük olarak verir
+    def count_by_status(self):
+        return {status.value: len(self.filter_by_status(status)) for status in VehicleStatus}
+
+    # Her araç türü için araç sayısını sözlük olarak verir
+    def count_by_type(self):
+        counts = {}
+        for vehicle in self._vehicles.values():
+            counts[vehicle.vehicle_type()] = counts.get(vehicle.vehicle_type(), 0) + 1
+        return counts
+
+    # Verilen id'lerin hepsi kayıtlıysa hepsini siler, biri yoksa hiçbirini silmez
+    def remove_many(self, vehicle_ids):
+        missing = [vehicle_id for vehicle_id in vehicle_ids if vehicle_id not in self._vehicles]
+        if missing:
+            raise VehicleNotFoundError(f"Bulunamayan araç id'leri: {missing}")
+        for vehicle_id in vehicle_ids:
+            del self._vehicles[vehicle_id]
