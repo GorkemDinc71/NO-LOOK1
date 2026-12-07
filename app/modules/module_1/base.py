@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from enum import Enum
 
+from app.modules.module_1.exceptions import InsufficientBatteryError
+
 
 # Araç durumlarını tanımlar
 class VehicleStatus(Enum):
@@ -94,10 +96,19 @@ class VehicleBase(ABC):
     def vehicle_type(self):
         pass
 
-    # Mevcut bataryayla gidilebilecek tahmini menzili alt sınıf hesaplar
+    # Yük, yolcu ya da hız gibi etkenleri katan gerçek km başı tüketimi alt sınıf hesaplar
     @abstractmethod
-    def estimate_range_km(self):
+    def effective_consumption(self):
         pass
+
+    # Aracın türüne özgü kapasite bilgisini alt sınıf yazar
+    @abstractmethod
+    def capacity_summary(self):
+        pass
+
+    # Kalan enerjiyle gidilebilecek tahmini menzil
+    def estimate_range_km(self):
+        return VehicleBase.calculate_range(self.remaining_energy_kwh(), self.effective_consumption())
 
     # Araç şu an sefere çıkabilir mi
     def is_available(self):
@@ -111,15 +122,48 @@ class VehicleBase(ABC):
     def needs_charge(self, threshold=20):
         return self._battery_level < threshold
 
+    # Mevcut batarya bu mesafe için yeterli mi
+    def can_travel(self, distance_km):
+        VehicleBase.validate_distance(distance_km)
+        return distance_km <= self.estimate_range_km()
+
+    # Mesafe sonunda kalacak tahmini batarya seviyesini hesaplar
+    def level_after_trip(self, distance_km):
+        VehicleBase.validate_distance(distance_km)
+        used_percent = distance_km * self.effective_consumption() / self._battery_capacity_kwh * 100
+        return round(max(0, self._battery_level - used_percent), 1)
+
+    # Gidilen mesafe kadar batarya yüzdesini düşürür
+    def consume_battery(self, distance_km):
+        if not self.can_travel(distance_km):
+            raise InsufficientBatteryError("Batarya bu mesafe için yetersiz.")
+        self.battery_level = self.level_after_trip(distance_km)
+        return self._battery_level
+
+    # Bataryayı hedef seviyeye çıkarır, düşürmeye izin vermez
+    def charge_to(self, target_level):
+        if not VehicleBase.is_valid_percentage(target_level):
+            raise ValueError("Hedef seviye 0 ile 100 arasında olmalıdır.")
+        if target_level < self._battery_level:
+            raise ValueError("Hedef seviye mevcut seviyeden düşük olamaz.")
+        self.battery_level = target_level
+
+    # Aracı JSON'a yazılabilir sözlüğe çevirir, alt sınıflar kendi alanlarını ekler
+    def to_dict(self):
+        return {"type": self.vehicle_type(), "vehicle_id": self._vehicle_id, "plate": self._plate, "model": self._model, "battery_capacity_kwh": self._battery_capacity_kwh, "battery_level": self._battery_level, "consumption_kwh_per_km": self._consumption_kwh_per_km, "status": self._status.value}
+
     # Bugüne kadar oluşturulan toplam araç sayısını verir
     @classmethod
     def get_created_count(cls):
         return VehicleBase._created_count
 
-    # Sözlükten (dışarıdan gelen veriden) alt sınıf nesnesi üretir
+    # Sözlükten alt sınıf nesnesi üretir, durum metin olarak gelirse çevirir
     @classmethod
     def from_dict(cls, data):
-        return cls(**data)
+        fields = {key: value for key, value in data.items() if key != "type"}
+        if isinstance(fields.get("status"), str):
+            fields["status"] = VehicleStatus(fields["status"])
+        return cls(**fields)
 
     # Enerji ve tüketimden menzil hesaplar
     @staticmethod
@@ -131,5 +175,11 @@ class VehicleBase(ABC):
     def is_valid_percentage(value):
         return isinstance(value, (int, float)) and 0 <= value <= 100
 
+    # Mesafenin pozitif bir sayı olduğunu doğrular
+    @staticmethod
+    def validate_distance(distance_km):
+        if not isinstance(distance_km, (int, float)) or distance_km <= 0:
+            raise ValueError("Mesafe 0'dan büyük bir sayı olmalıdır.")
+
     def __str__(self):
-        return f"{self.vehicle_type()} [{self._plate}] %{self._battery_level} - {self._status.value}"
+        return f"{self.vehicle_type()} [{self._plate}] %{self._battery_level} - {self._status.value} ({self.capacity_summary()})"
